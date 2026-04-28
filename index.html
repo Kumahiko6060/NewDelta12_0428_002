@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Delta12 FUJI PURE-DELTA</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Roboto+Condensed:wght@900&display=swap');
+        body { margin: 0; background: #000; color: #fff; font-family: 'Roboto Condensed', sans-serif; overflow: hidden; height: 100dvh; display: flex; flex-direction: column; justify-content: center; align-items: center; }
+        #car_no_display { font-size: 15vw; line-height: 1; color: #00ffff; text-shadow: 0 0 20px rgba(0,255,255,0.5); position: fixed; top: 10%; }
+        #status_label { font-size: 8vw; color: #ff9500; text-align: center; width: 90%; margin-top: 20px; }
+        #gps_info { position: fixed; bottom: 20px; font-family: monospace; font-size: 4vw; color: #0f0; text-align: center; width: 100%; opacity: 0.7; }
+        #settings_modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.95); z-index: 6000; flex-direction: column; justify-content: center; align-items: center; }
+        .modal-content { width: 80%; background: #222; padding: 30px; border-radius: 15px; border: 1px solid #444; }
+        input { width: 100%; background: #000; color: #fff; border: 1px solid #444; padding: 15px; margin: 15px 0; border-radius: 8px; font-size: 20px; text-align: center; }
+        .btn { border: none; color: #fff; font-weight: 900; border-radius: 10px; font-size: 20px; padding: 20px; width: 100%; cursor: pointer; margin-top: 10px; }
+        #start_overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #000; z-index: 7000; display: flex; flex-direction: column; justify-content: center; align-items: center; }
+    </style>
+</head>
+<body>
+
+<div id="start_overlay">
+    <div style="color:#00ffff; font-size:32px; font-weight:900; letter-spacing:5px; margin-bottom:40px;">TSTS BLE-LINK (PURE-DELTA)</div>
+    <button id="connect_ble_btn" style="background:#4cd964; border:none; padding:30px 60px; font-size:24px; font-weight:900; border-radius:15px;">CONNECT M5</button>
+</div>
+
+<div id="car_no_display"># --</div>
+<div id="status_label">READY (PURE-DELTA)</div>
+<div id="gps_info">BLE: OFF | SPD: 0</div>
+
+<div style="position:fixed; bottom:120px; display:flex; gap:20px;">
+    <button onclick="document.getElementById('settings_modal').style.display='flex'" style="background:#333; color:#fff; border:none; padding:15px 30px; border-radius:8px; font-weight:bold;">SETTING</button>
+    <button onclick="if(confirm('RESET SYSTEM?')) location.reload()" style="background:#500; color:#fff; border:none; padding:15px 30px; border-radius:8px; font-weight:bold;">RESET</button>
+</div>
+
+<div id="settings_modal">
+    <div class="modal-content">
+        <div style="color:#bbb; font-size:14px;">CAR NUMBER</div>
+        <input type="text" id="input_car_no" value="9">
+        <button class="btn" style="background:#007aff;" id="btn_test">DATA TEST</button>
+        <button class="btn" style="background:#444;" id="btn_close">CLOSE</button>
+    </div>
+</div>
+
+<script>
+    const GOOGLE_SHEET_URL = "https://script.google.com/macros/s/AKfycbxgHeDU9Rb949LNeAWrml58UoS-AUOXdNAXPlpjxDsNhjuD5LimuQYE7z5kBr-cQETDVw/exec";
+    const SERVICE_UUID = "4fafc201-1fb5-459e-8fcc-c5c9c331914b";
+    const CHARACTERISTIC_UUID = "beb5483e-36e1-4688-b7f5-ea07361b26a8";
+
+    // ライン定義 (SF + D1-D12)
+    const FINISH_LINE = { name: 'SF', p1: { lat: 35.372240, lng: 138.926961 }, p2: { lat: 35.371974, lng: 138.927226 } };
+
+    const ALL_GATES = [
+        { name: 'D1', p1: { lat: 35.375677, lng: 138.931816 }, p2: { lat: 35.375218, lng: 138.932299 } },
+        { name: 'D2', p1: { lat: 35.374593, lng: 138.933741 }, p2: { lat: 35.374856, lng: 138.933274 } },
+        { name: 'D3', p1: { lat: 35.372173, lng: 138.931360 }, p2: { lat: 35.372414, lng: 138.930925 } },
+        { name: 'D4', p1: { lat: 35.370856, lng: 138.932036 }, p2: { lat: 35.370689, lng: 138.931253 } },
+        { name: 'D5', p1: { lat: 35.369625, lng: 138.928486 }, p2: { lat: 35.369916, lng: 138.929145 } },
+        { name: 'D6', p1: { lat: 35.369622, lng: 138.927726 }, p2: { lat: 35.369646, lng: 138.927174 } },
+        { name: 'D7', p1: { lat: 35.367147, lng: 138.927824 }, p2: { lat: 35.367350, lng: 138.927108 } },
+        { name: 'D8', p1: { lat: 35.364525, lng: 138.924453 }, p2: { lat: 35.364938, lng: 138.924085 } },
+        { name: 'D9', p1: { lat: 35.365122, lng: 138.922274 }, p2: { lat: 35.365622, lng: 138.922656 } },
+        { name: 'D10', p1: { lat: 35.366908, lng: 138.922254 }, p2: { lat: 35.366550, lng: 138.922542 } },
+        { name: 'D11', p1: { lat: 35.367599, lng: 138.922089 }, p2: { lat: 35.367907, lng: 138.921642 } },
+        { name: 'D12', p1: { lat: 35.368464, lng: 138.920946 }, p2: { lat: 35.368149, lng: 138.921334 } }
+    ];
+
+    let lapStartTime = 0, lastLat = null, lastLng = null, lastTime = 0;
+    let currentGateSplits = {}, bestGateSplits = {}, passedGatesInCurrentLap = new Set();
+    let bleCharacteristic = null;
+
+    function formatTime(sec) {
+        if (!sec || sec < 0) return "--.--";
+        const m = Math.floor(sec / 60);
+        const s = (sec % 60).toFixed(2).padStart(5, '0');
+        return `${m}:${s}`;
+    }
+
+    async function sendDataToSheet(data) {
+        data.car_no = document.getElementById('input_car_no').value;
+        data.timestamp = new Date().toLocaleTimeString();
+        try { fetch(GOOGLE_SHEET_URL, { method: "POST", mode: "no-cors", body: JSON.stringify(data) }); } catch(e) {}
+    }
+
+    function checkGateHybrid(p1, p2, gate, t1, t2) {
+        const u_b = (gate.p2.lat - gate.p1.lat) * (p2.lng - p1.lng) - (gate.p2.lng - gate.p1.lng) * (p2.lat - p1.lat);
+        if (u_b === 0) return null;
+        const ua = ((gate.p2.lng - gate.p1.lng) * (p1.lat - gate.p1.lat) - (gate.p2.lat - gate.p1.lat) * (p1.lng - gate.p1.lng)) / u_b;
+        const ub = ((p2.lng - p1.lng) * (p1.lat - gate.p1.lat) - (p2.lat - p1.lat) * (p1.lng - gate.p1.lng)) / u_b;
+        return (ua >= 0 && ua <= 1 && ub >= 0 && ub <= 1) ? t1 + (t2 - t1) * ua : null;
+    }
+
+    async function connectBLE() {
+        try {
+            const device = await navigator.bluetooth.requestDevice({
+                filters: [{ name: "M5_SUZUKA_PRO" }],
+                optionalServices: [SERVICE_UUID]
+            });
+            const server = await device.gatt.connect();
+            const service = await server.getPrimaryService(SERVICE_UUID);
+            bleCharacteristic = await service.getCharacteristic(CHARACTERISTIC_UUID);
+            await bleCharacteristic.startNotifications();
+            bleCharacteristic.addEventListener('characteristicvaluechanged', handleBLEData);
+            
+            document.getElementById('start_overlay').style.display = 'none';
+            document.getElementById('gps_info').innerText = "BLE: LINKED";
+        } catch (e) { alert("BT Error: " + e); }
+    }
+
+    function handleBLEData(event) {
+        const value = new TextDecoder().decode(event.target.value);
+        const parts = value.trim().split(',');
+        const now = Date.now();
+
+        if (parts[0] === 'G') {
+            const lat = parseFloat(parts[1]), lng = parseFloat(parts[2]), speed = parseFloat(parts[3]);
+            document.getElementById('gps_info').innerText = `SPD: ${speed.toFixed(0)}`;
+
+            if (lastLat !== null) {
+                const p1 = { lat: lastLat, lng: lastLng }, p2 = { lat: lat, lng: lng };
+
+                // D1-D12 ゲート判定
+                ALL_GATES.forEach((gate, idx) => {
+                    const cross = checkGateHybrid(p1, p2, gate, lastTime, now);
+                    if (cross && !passedGatesInCurrentLap.has(gate.name) && lapStartTime > 0) {
+                        passedGatesInCurrentLap.add(gate.name);
+                        const split = cross - lapStartTime;
+                        currentGateSplits[gate.name] = split;
+                        const best = bestGateSplits[gate.name];
+                        const diff = best ? (split - best) / 1000 : null;
+                        
+                        let sendObj = { status: gate.name };
+                        sendObj['p' + (idx + 1)] = diff;
+                        sendDataToSheet(sendObj);
+                        document.getElementById('status_label').innerText = `${gate.name} ${diff !== null ? (diff <= 0 ? "" : "+") + diff.toFixed(2) : "--.--"}`;
+                    }
+                });
+
+                // SFライン判定
+                const lapCross = checkGateHybrid(p1, p2, FINISH_LINE, lastTime, now);
+                if (lapCross && (now - lapStartTime > 60000)) { 
+                    if (lapStartTime > 0) {
+                        const lapMs = lapCross - lapStartTime;
+                        const bestLap = bestGateSplits['LAP'];
+                        const totalDelta = bestLap ? (lapMs - bestLap) / 1000 : null;
+
+                        sendDataToSheet({ 
+                            status: "LAP", 
+                            lap_time: formatTime(lapMs / 1000), 
+                            p13: totalDelta, // SFトータルデルタをp13で送信
+                            v_max: speed 
+                        });
+                        
+                        setTimeout(() => { 
+                            sendDataToSheet({ status: "RESET", p1:0,p2:0,p3:0,p4:0,p5:0,p6:0,p7:0,p8:0,p9:0,p10:0,p11:0,p12:0,p13:0 }); 
+                        }, 500);
+
+                        if (lapMs < (bestLap || Infinity)) { 
+                            bestGateSplits = {...currentGateSplits}; 
+                            bestGateSplits['LAP'] = lapMs; 
+                        }
+                    }
+                    lapStartTime = lapCross; 
+                    currentGateSplits = {}; 
+                    passedGatesInCurrentLap.clear();
+                    document.getElementById('status_label').innerText = "NEW LAP";
+                }
+            }
+            lastLat = lat; lastLng = lng; lastTime = now;
+        }
+    }
+
+    document.getElementById('connect_ble_btn').onclick = connectBLE;
+    document.getElementById('btn_close').onclick = () => {
+        const carNum = document.getElementById('input_car_no').value;
+        localStorage.setItem("TSTS_CAR", carNum);
+        document.getElementById('car_no_display').innerText = "# " + carNum;
+        document.getElementById('settings_modal').style.display = 'none';
+    };
+    document.getElementById('btn_test').onclick = () => {
+        const r = () => parseFloat((Math.random() * 2.0 - 1.0).toFixed(2));
+        sendDataToSheet({ status: "TEST", lap_time: "1:45.00", p1:r(),p2:r(),p3:r(),p4:r(),p5:r(),p6:r(),p7:r(),p8:r(),p9:r(),p10:r(),p11:r(),p12:r(),p13:r() });
+    };
+    window.onload = () => {
+        const car = localStorage.getItem("TSTS_CAR") || "9";
+        document.getElementById('input_car_no').value = car;
+        document.getElementById('car_no_display').innerText = "# " + car;
+    };
+</script>
+</body>
+</html>
